@@ -1,0 +1,78 @@
+name: Integration E2E
+
+# Quality gate: builds all three containers, tests the full path
+# browser -> Nginx (frontend) -> PHP API (backend) -> Flask ML service (ml),
+# then runs the Ansible monitoring playbook against the running containers.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  e2e:
+    name: Three-container end-to-end test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Environment file from the example
+        run: cp .env.example .env
+
+      - name: Build and start all three containers
+        run: docker compose up -d --build --wait --wait-timeout 300
+
+      - name: Exactly three containers are running
+        run: |
+          docker compose ps
+          test "$(docker compose ps --status running -q | wc -l)" -eq 3
+
+      - name: End to end through the frontend
+        run: |
+          curl -sf http://localhost:4201/ | grep -q "<app-root"
+          curl -sf http://localhost:4201/api/health | grep -q '"ml_service":"up"'
+          MID=$(curl -sf http://localhost:4201/api/matches | python3 -c "import sys, json; print(json.load(sys.stdin)[0]['id'])")
+          curl -sf http://localhost:4201/api/matches/$MID | grep -q '"win_probability"'
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:4201/api/matches/abc)
+          test "$code" = "400"
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:4201/api/predict \
+                 -H "Content-Type: application/json" -d '{}')
+          test "$code" = "400"
+
+      - name: Flask ML service answers on its own port
+        run: |
+          curl -sf http://localhost:8001/health | grep -q '"service":"flask"'
+          curl -sf http://localhost:8001/model | grep -q '"n_features":38'
+
+      - name: REST API and CORS on the backend port
+        run: |
+          curl -sf http://localhost:5001/api/model | grep -q '"n_features":38'
+          curl -sf http://localhost:5001/api/results/novelty | grep -q '"Test_season"'
+          curl -s -i -X OPTIONS http://localhost:5001/api/predict -H "Origin: http://localhost:4201" \
+            | grep -qi "access-control-allow-origin: http://localhost:4201"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Ansible
+        run: pip install -r ansible/requirements.txt
+
+      - name: Ansible monitoring, run 1 (installs)
+        working-directory: ansible
+        run: ansible-playbook -i inventory.ini install_monitoring.yml
+
+      - name: Ansible monitoring, run 2 (must change nothing)
+        working-directory: ansible
+        run: |
+          ansible-playbook -i inventory.ini install_monitoring.yml | tee second_run.txt
+          grep -E "psl-(frontend|backend|ml).*changed=0.*failed=0" second_run.txt | wc -l | grep -qx 3
+
+      - name: Container logs
+        if: always()
+        run: docker compose logs --tail 80
+
+      - name: Stop
+        if: always()
+        run: docker compose down

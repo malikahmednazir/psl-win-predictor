@@ -1,0 +1,76 @@
+name: Backend CI
+
+# PHP REST API only. The model service has its own workflow (ml-service-ci.yml).
+on:
+  push:
+    branches: [main, dev]
+    paths: ["backend/**", ".github/workflows/backend-ci.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["backend/**", ".github/workflows/backend-ci.yml"]
+  workflow_dispatch:
+
+jobs:
+  php:
+    name: PHP lint and unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+      - name: PHP syntax check
+        run: find backend -name "*.php" -print0 | xargs -0 -n1 php -l
+      - name: PHP unit tests
+        run: php backend/tests/php/run_tests.php
+
+  php-with-flask:
+    name: PHP calls the Flask ML service
+    needs: php
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: ml-service/requirements.txt
+      - run: pip install -r ml-service/requirements.txt
+      - name: Start the Flask ML service
+        working-directory: ml-service
+        run: |
+          nohup python app.py > flask.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:8000/health && break; sleep 1; done
+      - name: PHP tests including real predictions
+        env:
+          RUN_MODEL_TESTS: "1"
+          ML_SERVICE_URL: http://localhost:8000
+        run: php backend/tests/php/run_tests.php
+      - name: Flask log
+        if: always()
+        run: cat ml-service/flask.log || true
+
+  docker:
+    name: Build backend image (multi-stage)
+    needs: php
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build (stage 1 runs lint and unit tests)
+        run: docker build --target runtime -t psl-backend:ci backend
+      - name: Run the image and call the API
+        run: |
+          docker run -d --name api -p 5001:80 psl-backend:ci
+          for i in $(seq 1 30); do curl -sf http://localhost:5001/api/health && break; sleep 2; done
+          curl -sf http://localhost:5001/api/health | grep -q '"backend":"php"'
+          curl -sf http://localhost:5001/api/matches | grep -q '"chasing_team"'
+          curl -sf http://localhost:5001/api/results/models | grep -q '"LightGBM"'
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:5001/api/predict \
+                 -H "Content-Type: application/json" -d '{}')
+          test "$code" = "400"
+      - name: Container logs
+        if: always()
+        run: docker logs api || true

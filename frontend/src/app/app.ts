@@ -1,7 +1,20 @@
-import { Component, OnInit, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, ChangeDetectorRef, signal } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
 import { DecimalPipe } from '@angular/common';
+import { environment } from '../environments/environment';
 
 type Row = Record<string, string>;
+type MatchInfo = { id: number; date: string; team1: string; team2: string; winner: string;
+                   venue: string; chasing_team: string };
+type Ball = { ball: number; over: number; score: number; wickets_left: number; target: number;
+              runs_needed: number; win_probability: number };
+type Curve = { match_id: number; date: string; venue: string; chasing_team: string;
+               defending_team: string; winner: string; chase_won: boolean; balls: number;
+               balls_predicted_correctly: number; accuracy_this_match: number; curve: Ball[] };
+
+// '' in the Docker build (Nginx forwards /api to the PHP backend);
+// 'http://localhost:5001' with `npm start` (direct call to the PHP backend, CORS).
+const API_BASE = environment.apiBase;
 
 const COLORS = ['#34d399', '#60a5fa', '#fbbf24', '#f472b6', '#a78bfa', '#f87171'];
 
@@ -37,9 +50,63 @@ export class App implements OnInit {
   ];
   readonly phases = ['1-20', '1-5', '6-10', '11-15', '16-20'];
 
-  constructor(private cdr: ChangeDetectorRef) {}
+  // ---- live match replay (Angular -> PHP REST API -> Flask ML service)
+  readonly matches = signal<MatchInfo[]>([]);
+  readonly curve = signal<Curve | null>(null);
+  readonly apiError = signal('');
+  readonly apiLoading = signal(false);
+  selectedMatch = 0;
+
+  constructor(private cdr: ChangeDetectorRef, private http: HttpClient) {}
+
+  loadMatches(): void {
+    this.apiLoading.set(true);
+    this.apiError.set('');
+    this.http.get<MatchInfo[]>(`${API_BASE}/api/matches`).subscribe({
+      next: (m) => {
+        this.matches.set(m);
+        this.apiLoading.set(false);
+        if (m.length) this.showMatch(m[m.length - 1].id);
+      },
+      error: (e) => this.fail(e)
+    });
+  }
+
+  showMatch(id: number | string): void {
+    this.selectedMatch = Number(id);
+    this.apiLoading.set(true);
+    this.http.get<Curve>(`${API_BASE}/api/matches/${this.selectedMatch}`).subscribe({
+      next: (c) => { this.curve.set(c); this.apiLoading.set(false); },
+      error: (e) => this.fail(e)
+    });
+  }
+
+  private fail(e: unknown): void {
+    console.error('Backend connection failed:', e);
+    this.apiError.set('Unable to reach the PHP backend' + (API_BASE ? ' at ' + API_BASE : '') +
+      '. Start the stack with "docker compose up" and click Retry.');
+    this.apiLoading.set(false);
+  }
+
+  // SVG helpers for the win-probability chart (viewBox 0 0 600 220, plot 40..590 x 10..190)
+  px(i: number, n: number): number { return 40 + (n > 1 ? i / (n - 1) : 0) * 550; }
+  py(p: number): number { return 190 - p * 180; }
+  path(c: Curve): string {
+    return c.curve.map((b, i) => `${i ? 'L' : 'M'}${this.px(i, c.curve.length).toFixed(1)},${this.py(b.win_probability).toFixed(1)}`).join(' ');
+  }
+  overTicks(c: Curve): { x: number; label: string }[] {
+    const out: { x: number; label: string }[] = [];
+    c.curve.forEach((b, i) => {
+      if (i === 0 || b.over !== c.curve[i - 1].over) {
+        if (b.over % 5 === 0 || b.over === 1) out.push({ x: this.px(i, c.curve.length), label: String(b.over) });
+      }
+    });
+    return out;
+  }
+  pct(p: number): string { return (p * 100).toFixed(0) + '%'; }
 
   async ngOnInit(): Promise<void> {
+    this.loadMatches();
     const base = document.querySelector('base')?.href ?? window.location.href;
     const get = async (file: string): Promise<Row[]> => {
       try {

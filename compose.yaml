@@ -1,0 +1,57 @@
+# PSL Win Predictor: three containers.
+#   frontend  Angular app served by Nginx; forwards /api/* to the backend
+#   backend   PHP REST API (Apache): routing, validation, CORS, match list, research tables
+#   ml        Flask ML service: runs the proposed LightGBM win-probability model
+# Request path: browser -> frontend (Nginx) -> backend (PHP) -> ml (Flask)
+# Host ports 4201 / 5001 / 8001 so this stack can run next to the phishing project (4200 / 5000 / 8000).
+# Start everything:  docker compose up --build      Open: http://localhost:4201
+name: psl
+
+services:
+  ml:
+    build:
+      context: ./ml-service
+      target: runtime
+    container_name: psl-ml
+    ports:
+      - "${ML_PORT:-8001}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+      target: runtime
+    container_name: psl-backend
+    ports:
+      - "${BACKEND_PORT:-5001}:80"
+    environment:
+      ML_SERVICE_URL: http://ml:8000
+      CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:4201,http://127.0.0.1:4201}"
+    depends_on:
+      ml:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://localhost/api/health') === false ? 1 : 0);"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      target: runtime
+    container_name: psl-frontend
+    ports:
+      - "${FRONTEND_PORT:-4201}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped

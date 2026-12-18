@@ -24,6 +24,54 @@
       </p>
     </section>
 
+
+    <!-- LIVE: Angular -> PHP REST API -> Flask ML service -->
+    <section class="section" id="live">
+      <p class="eyebrow">LIVE DEMO / ANGULAR &rarr; PHP REST API &rarr; FLASK ML SERVICE</p>
+      <h2>Ball-by-ball win probability, PSL 2026</h2>
+      <p class="lead small">The proposed model (LightGBM, IPL + PSL training, paper + chase-state features) runs
+        in the Flask ML service behind the PHP REST API. PSL 2026 was not used for training. Pick a match to see how the chasing side's
+        win probability moved after every ball.</p>
+      @if (apiError()) {
+        <div class="notice err">{{ apiError() }} <button class="retry" (click)="loadMatches()">Retry</button></div>
+      }
+      @if (matches().length) {
+        <label class="match-pick">Match
+          <select (change)="showMatch($any($event.target).value)">
+            @for (m of matches(); track m.id) {
+              <option [value]="m.id" [selected]="m.id === selectedMatch">{{ m.date }} &middot; {{ m.team1 }} vs {{ m.team2 }}</option>
+            }
+          </select>
+        </label>
+      }
+      @if (curve(); as c) {
+        <div class="live-stats">
+          <article><span>Chasing</span><strong>{{ c.chasing_team }}</strong><small>target {{ c.curve[0].target + 1 }}</small></article>
+          <article><span>Winner</span><strong>{{ c.winner }}</strong><small>{{ c.chase_won ? 'chase succeeded' : 'chase failed' }}</small></article>
+          <article><span>Final prediction</span><strong>{{ pct(c.curve[c.curve.length - 1].win_probability) }}</strong><small>chase win probability after last ball</small></article>
+          <article><span>Balls called right</span><strong>{{ c.accuracy_this_match }}%</strong><small>{{ c.balls_predicted_correctly }} of {{ c.balls }}</small></article>
+        </div>
+        <svg class="wp-chart" viewBox="0 0 600 220" role="img"
+             [attr.aria-label]="'Win probability of ' + c.chasing_team + ' after each ball'">
+          @for (g of [0, 0.25, 0.5, 0.75, 1]; track g) {
+            <line x1="40" x2="590" [attr.y1]="py(g)" [attr.y2]="py(g)" [class.mid]="g === 0.5" class="grid"/>
+            <text x="34" [attr.y]="py(g) + 4" text-anchor="end" class="axis">{{ g * 100 }}%</text>
+          }
+          @for (t of overTicks(c); track t.x) {
+            <text [attr.x]="t.x" y="208" text-anchor="middle" class="axis">{{ t.label }}</text>
+          }
+          <text x="590" y="218" text-anchor="end" class="axis">over</text>
+          <path [attr.d]="path(c)" class="wp-line"/>
+          @for (b of c.curve; track b.ball; let i = $index) {
+            <circle [attr.cx]="px(i, c.curve.length)" [attr.cy]="py(b.win_probability)" r="6" class="hit">
+              <title>Over {{ b.over }}, ball {{ b.ball }}: {{ b.score }}/{{ 10 - b.wickets_left }}, need {{ b.runs_needed }} &rarr; {{ pct(b.win_probability) }}</title>
+            </circle>
+          }
+        </svg>
+        <p class="lead small">Above 50% the model expects {{ c.chasing_team }} to win; hover a point for the score at that ball.</p>
+      }
+    </section>
+
     @if (loading) { <div class="notice">Loading results…</div> }
     @if (error) { <div class="notice err">{{ error }}</div> }
 

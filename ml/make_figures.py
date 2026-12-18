@@ -8,7 +8,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-OUT = Path(__file__).resolve().parents[1] / "public" / "research-data"
+OUT = Path(__file__).resolve().parents[1] / "frontend" / "public" / "research-data"
 FIG = OUT / "figures"
 FIG.mkdir(parents=True, exist_ok=True)
 

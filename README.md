@@ -5,7 +5,8 @@
 This repository reproduces **Goel et al. (2021), "Dynamic cricket match outcome prediction",
 *Journal of Sports Analytics* 7, 185–196** on its original IPL dataset. It then applies the same
 method to the **Pakistan Super League (PSL)** and proposes a novelty for data-scarce leagues.
-An Angular dashboard publishes all results on GitHub Pages.
+An Angular dashboard publishes all results on GitHub Pages; the full stack (Angular, PHP REST API,
+Flask ML service) runs as three Docker containers with decoupled CI/CD and Ansible.
 
 **Task.** After every ball of the second innings, predict whether the chasing team will win.
 
@@ -31,43 +32,151 @@ An Angular dashboard publishes all results on GitHub Pages.
 * **Protocol:** train on seasons 2008–2018, test on 2019. "Mean train score" = KFold TimeSeriesSplit over
   matches in date order. The paper's Models 1–5 cover overs 1–20, 1–5, 6–10, 11–15 and 16–20.
 
+## Capstone pipeline at a glance
+
+| Step | What is in this repository |
+| --- | --- |
+| 1. Research and dataset | `data/` (IPL from Kaggle, PSL from Cricsheet), `ml/` experiments E1-E3, `paper/` |
+| 2. Multi-tech stack | **PHP REST API** (`backend/`), **Flask ML service** (`ml-service/`), **Angular** UI (`frontend/`), CORS for local development |
+| 3. Git and GitHub | `main` + `dev` branches, `.gitignore`, `.env.example` |
+| 4. Decoupled CI | `backend-ci.yml`, `ml-service-ci.yml`, `frontend-ci.yml`, `integration-e2e.yml` (quality gate) |
+| 5. Docker | multi-stage `frontend/`, `backend/` and `ml-service/` Dockerfiles, `.dockerignore` in each, one `compose.yaml` |
+| 6. AWS EC2 | `deploy-ec2.yml` (CD over SSH), `ansible/setup_ec2.yml`, `deploy/ec2-setup.sh` |
+| 7. Ansible | `ansible/inventory.ini` (the three containers), `ansible/install_monitoring.yml` (idempotent) |
+| 8. Paper | `paper/main.tex` (with a Reproducibility and DevOps section) + `paper/Cricket_paper.pdf` |
+
+## Architecture: three containers
+
+```
+Browser ──► frontend container (Nginx + Angular build, port 4201)
+                 │  /api/*
+                 ▼
+            backend container (PHP 8.3 REST API on Apache, port 5001)
+                 │  HTTP + JSON  (http://ml:8000/matches/<id>, /predict)
+                 ▼
+            ml container (Flask + gunicorn, port 8001): LightGBM S4 model, 38 features
+```
+
+PHP owns the public API (routing, validation, CORS, match list, research tables). Flask only runs the
+model. The browser never calls Flask directly, so Flask needs no CORS. Ports 4201 / 5001 / 8001 let this
+project run at the same time as the phishing project (4200 / 5000 / 8000).
+
+| Route (PHP) | Method | Returns |
+| --- | --- | --- |
+| `/api/health` | GET | status, PHP version, whether the Flask ML service is up |
+| `/api/model` | GET | model, training data, PSL 2026 test metrics (from Flask) |
+| `/api/matches` | GET | the 43 PSL 2026 matches (read by PHP from CSV) |
+| `/api/matches/{id}` | GET | chase win probability after every ball of that match (from Flask) |
+| `/api/results/models` | GET | E2 table: two paper models + two new models |
+| `/api/results/novelty` | GET | E3 table: settings S1-S4 on PSL test seasons 2021-2026 |
+| `/api/predict` | POST | `{"features": {...38 values...}}` -> win probability (from Flask) |
+
 ## Repository structure
 
 ```
-data/ipl/                  matches.csv, deliveries.csv (paper's IPL dataset)
-data/psl/                  matches.csv, deliveries.csv (PSL, same format)
-data/*_features.csv        ball-by-ball feature tables (rebuilt automatically if deleted)
-ml/convert_psl.py          Cricsheet PSL -> IPL schema
-ml/features.py             paper features (Table 1) + proposed chase-state features
-ml/dl.py                   LSTM / GRU models of the paper (PyTorch)
-ml/run_experiments.py      E1 reproduction, E2 four models, E3 novelty
-ml/make_figures.py         figures for the paper (public/research-data/figures)
-public/research-data/      all results (CSV) read by the dashboard
-src/app/                   Angular dashboard
-.github/workflows/         builds the dashboard and deploys it to GitHub Pages
+frontend/                    Angular dashboard  (container 1)
+  src/environments/          apiBase: '' in Docker (Nginx proxy), localhost:5001 with npm start
+  nginx.conf                 serves the app, forwards /api/* to the backend
+  Dockerfile                 multi-stage: Node build -> Nginx runtime
+backend/                     PHP REST API  (container 2)
+  public/index.php           router: all /api routes
+  src/                       Http (JSON, CORS), Validator, Inference (HTTP client for Flask), Results (CSV -> JSON)
+  data/                      PSL 2026 match list, E2 and E3 result tables
+  apache/api.conf            Apache site (FallbackResource -> index.php)
+  tests/php/run_tests.php    PHP unit tests
+  Dockerfile                 multi-stage: php-cli check stage (lint + tests) -> PHP/Apache runtime
+ml-service/                  Flask ML service  (container 3)
+  app.py                     Flask routes: /health, /model, /matches/<id>, /predict
+  model/                     exported proposed model (LightGBM, S4) + meta.json
+  data/                      PSL 2026 ball-by-ball features (unseen by the model)
+  tests/test_app.py          pytest (incl. check that the service reproduces the reported accuracy)
+  Dockerfile                 multi-stage: Python venv build -> slim runtime with gunicorn
+compose.yaml                 the three services, ports, health checks, start order
+.env.example                 settings template (copy to .env)
+ansible/                     inventory.ini, install_monitoring.yml, setup_ec2.yml, Dockerfile (Windows)
+deploy/ec2-setup.sh          manual EC2 setup script
+.github/workflows/           backend-ci, ml-service-ci, frontend-ci, integration-e2e, deploy-pages, deploy-ec2
+data/ipl, data/psl           IPL (Kaggle) and PSL (Cricsheet, converted) data
+ml/                          features, experiments E1-E3, figures, export_model.py
+paper/                       LaTeX source and PDF
 ```
 
 ## How to run
 
+**With Docker (one command).** Install and open Docker Desktop, then in the repository root:
+
 ```bash
-python -m venv .venv
-# Windows: .venv\Scripts\activate      macOS / Linux: source .venv/bin/activate
-pip install -r ml/requirements.txt
-
-python ml/run_experiments.py --exp e2    # 4 models, IPL and PSL (~10 min)
-python ml/run_experiments.py --exp e3    # novelty (~35 min)
-python ml/run_experiments.py --exp e1 --family classical   # paper reproduction, classical (~30 min)
-python ml/run_experiments.py --exp e1 --family dl          # paper reproduction, LSTM/GRU (~10 min)
-python ml/make_figures.py
-
-npm ci
-npm start                                # dashboard at http://localhost:4200
+cp .env.example .env           # Windows: copy .env.example .env
+docker compose up --build      # first time: 5-10 minutes
+# Dashboard: http://localhost:4201   PHP API: http://localhost:5001/api/health   Flask: http://localhost:8001/health
+docker compose ps              # three containers: psl-frontend, psl-backend, psl-ml
+docker compose down            # stop
 ```
 
-To rebuild the PSL files from a fresh Cricsheet download:
-`python ml/convert_psl.py <folder with unzipped psl_csv2> data/psl`
+Open `http://localhost:4201`, not the `172.x.x.x` address printed in the logs: that address is inside
+Docker's network and is not reachable from the browser.
 
----
+**Without Docker (three terminals).**
+
+```bash
+# terminal 1: Flask ML service on port 8000
+pip install -r ml-service/requirements.txt
+cd ml-service && python app.py
+
+# terminal 2: PHP API on port 5001 (calls Flask on localhost:8000)
+php -S localhost:5001 -t backend/public backend/public/index.php
+
+# terminal 3: Angular on port 4201 (calls the API on port 5001, so CORS is used)
+cd frontend && npm ci && npm start
+```
+
+**Tests**
+
+```bash
+php backend/tests/php/run_tests.php                       # PHP unit tests
+RUN_MODEL_TESTS=1 php backend/tests/php/run_tests.php     # + real calls to Flask (must be running)
+python -m pytest -q ml-service/tests                      # Flask routes and model
+```
+
+## Ansible
+
+Inventory `ansible/inventory.ini` lists the three running containers; Ansible reaches them through the
+Docker API, so no SSH is needed. `install_monitoring.yml` installs `curl`, `htop` and `lsof` only where
+missing and verifies them; a second run reports `changed=0`.
+
+```bash
+# Linux / WSL / EC2
+pip install -r ansible/requirements.txt
+cd ansible && ansible-playbook -i inventory.ini install_monitoring.yml
+
+# Windows (Ansible runs in a throw-away container, removed after the run)
+docker build -t psl-ansible ansible
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock psl-ansible
+```
+
+## CI/CD
+
+| Workflow | Trigger | What it checks |
+| --- | --- | --- |
+| Backend CI | changes in `backend/` | PHP lint + unit tests, PHP calling a real Flask service, backend image builds and answers |
+| ML Service CI | changes in `ml-service/`, `ml/` | pytest (Flask routes, model, reported accuracy), ML image builds and predicts |
+| Frontend CI | changes in `frontend/` | Angular production build, Nginx image builds, Nginx config valid |
+| Integration E2E | every push / PR to `main` | all three containers up, exactly three running, browser path Nginx->PHP->Flask, REST + CORS, Ansible twice (idempotent) |
+| CD - GitHub Pages | push to `main` | publishes the dashboard (results only; the live replay needs the backend) |
+| CD - AWS EC2 | after a green Integration E2E on `main` | SSH to EC2, `git pull`, `docker compose up -d --build` |
+
+## AWS EC2 deployment
+
+1. Launch Ubuntu 24.04 (t3.small or larger), security group inbound: TCP 22 (your IP), TCP 80 (anywhere).
+2. Either run `deploy/ec2-setup.sh` on the instance, or from your machine:
+   `cp ansible/inventory_ec2.ini.example ansible/inventory_ec2.ini` (put the public IP and key), then
+   `cd ansible && ansible-playbook -i inventory_ec2.ini setup_ec2.yml`.
+3. Open `http://<EC2 public IP>/`.
+4. Automatic redeploys: add repository variable `EC2_HOST` (and optionally `EC2_USER`) and secret
+   `EC2_SSH_KEY`; `deploy-ec2.yml` then redeploys after every green Integration E2E run on `main`.
+
+**Experiments:** `pip install -r ml/requirements.txt`, then `python ml/run_experiments.py --exp e1|e2|e3`.
+`python ml/export_model.py` re-exports the model into `ml-service/`.
 
 ## E1. Reproduction of the paper on IPL (test season 2019, overs 1–20)
 
@@ -243,7 +352,7 @@ because the IPL already has enough data for the raw features.
 
 ## Figures
 
-`public/research-data/figures/`:
+`frontend/public/research-data/figures/`:
 * `fig1_reproduction_ipl2019.png`: reproduction vs paper
 * `fig2_novelty_psl_rolling.png`: novelty results
 * `fig3_accuracy_by_phase.png`: accuracy by phase of the chase
@@ -259,14 +368,6 @@ because the IPL already has enough data for the raw features.
 
 ## Deploying the dashboard (GitHub Pages)
 
-The workflow in `.github/workflows/deploy.yml` builds and deploys on every push to `main`. The site
-address is set from the repository name automatically.
-
-1. On GitHub: **Settings → Pages → Source: GitHub Actions** (the repository must be public on a free account).
-2. Push:
-   ```bash
-   git add -A
-   git commit -m "Update"
-   git push origin main
-   ```
-3. The site will be at `https://<your-username>.github.io/<repository-name>/`.
+`.github/workflows/deploy-pages.yml` builds and deploys on every push to `main`. The site address is set
+from the repository name automatically. On GitHub: **Settings → Pages → Source: GitHub Actions**.
+The site is at `https://<your-username>.github.io/<repository-name>/`.

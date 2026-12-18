@@ -1,0 +1,594 @@
+\documentclass[10pt,twocolumn]{article}
+% Layout modelled on IOS Press journal articles (e.g. Journal of Sports Analytics):
+% trim size 192 x 262 mm, two columns, Times, author-year references.
+\usepackage[paperwidth=192mm,paperheight=262mm,top=21mm,bottom=20mm,inner=16mm,outer=16mm,
+            columnsep=6mm,headsep=6mm,footskip=8mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,fit}
+\usepackage[round,authoryear]{natbib}
+\setlength{\bibsep}{2pt}
+\usepackage{fancyhdr}
+\usepackage{enumitem}
+\setlist{itemsep=1pt,topsep=3pt,leftmargin=*}
+\usepackage{titlesec}
+\usepackage[font=small,labelsep=period]{caption}
+\usepackage[hidelinks]{hyperref}
+
+% Section headings: "1. Introduction" (bold), "3.2. Feature selection" (italic)
+\renewcommand{\thesection}{\arabic{section}}
+\titleformat{\section}{\normalfont\bfseries}{\thesection.}{0.5em}{}
+\titlespacing*{\section}{0pt}{12pt}{6pt}
+\titleformat{\subsection}{\normalfont\itshape}{\thesubsection.}{0.5em}{}
+\titlespacing*{\subsection}{0pt}{9pt}{4pt}
+\renewcommand{\figurename}{Fig.}
+
+% Running heads as in the journal: author / short title, page number outside
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[C]{\small\itshape A.N. Malik / From the IPL to the PSL}
+\fancyhead[R]{\small\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\fancypagestyle{first}{\fancyhf{}\fancyfoot[C]{\small\thepage}\renewcommand{\headrulewidth}{0pt}}
+
+\setlength{\parindent}{1em}
+
+\begin{document}
+
+\twocolumn[{%
+\begin{flushleft}
+{\fontsize{20}{24}\selectfont From the IPL to the PSL: Cross-League Transfer and Chase-State Features for Ball-by-Ball T20 Win Prediction\par}
+\vspace{10pt}
+{\large Ahmed Nazir Malik\textsuperscript{a,$*$}\par}
+\vspace{4pt}
+{\small\textsuperscript{a}\textit{Department of Creative Technologies, Islamabad, Pakistan}\par}
+\vspace{12pt}
+\end{flushleft}
+{\small\noindent\textbf{Abstract.} Ball-by-ball win prediction for the chasing side in Twenty20 cricket has been studied mainly on the
+Indian Premier League (IPL), which offers a large history of matches. Smaller leagues such as the
+Pakistan Super League (PSL) have far fewer matches to learn from. We first reproduce the dynamic
+prediction study of Goel \emph{et al.} on its original IPL 2008--2019 data, matching its 2019 test set
+exactly (59 matches, 6,960 deliveries) and evaluating all 21 of its classical and recurrent models.
+We then convert the complete PSL record (2016--2026) into the same format and show that, trained on PSL
+data alone, the original feature set gives 67--74\% accuracy and poorly calibrated probabilities. We
+propose seven chase-state features (runs needed, current and required run rate, their gap, a resource
+index and recent momentum) and cross-league training on IPL plus earlier PSL seasons. In a rolling
+evaluation over six PSL seasons (210 matches), each predicted only from earlier data, the proposed
+setting improves accuracy by 5.5 points, ROC-AUC by 6.1 points and the Brier score by 0.049 over the
+original method for SVC, Random Forest, LightGBM and CatBoost; accuracy and the Brier score improve in
+23 of 24 season--model pairs (Wilcoxon $p<0.001$). Ablations show that both components help on their own, that most of the transfer
+gain is already obtained from IPL data alone, that a league indicator adds nothing, and that
+team-strength, toss and venue history reduce accuracy in the small league.\par
+\vspace{6pt}
+\noindent Keywords: Cricket analytics, win probability, Twenty20, Pakistan Super League, transfer learning, feature engineering, LSTM\par}
+\vspace{16pt}
+}]
+\thispagestyle{first}
+{\renewcommand{\thefootnote}{}\footnotetext{\hspace{-1.6em}$^{*}$Corresponding author: Ahmed Nazir Malik.}}
+
+
+%======================================================================
+\section{Introduction}
+%======================================================================
+Live win-probability estimates are now a standard part of cricket broadcasts, betting markets and
+team analytics. In limited-overs cricket the second innings is a chase against a known target, so the
+state of the game after every ball (runs, wickets and balls left) carries most of the information about
+the result. Several studies predict the winner of an ongoing match with machine
+learning \citep{viswanadha2017dynamic,asif2016inplay,agrawal2024winner}. \citet{goel2021dynamic} predicted the result of IPL matches after every ball of the second
+innings with eleven classical classifiers and ten LSTM/GRU variants, training on seasons 2008--2018 and
+testing on 2019.
+
+The IPL, however, is the largest T20 league. A model of this kind is equally useful for smaller
+competitions such as the PSL, which began in 2016 and has played only 354 decided matches, under half
+the number available for the IPL in the original study. With so little data, a model trained on one
+league alone has little to learn from, and its probability estimates can be worse than a coin flip.
+Since a run chase follows the same logic in every T20 league, the data of a large league could help a
+small one, a classic setting for transfer learning \citep{pan2010survey}.
+
+This paper makes four contributions:
+\begin{enumerate}
+  \item \textbf{A faithful reproduction} of \citet{goel2021dynamic} on its own IPL data. Our 2019 test
+        set matches the original exactly, and we report all 21 models and all five over-phase models.
+  \item \textbf{A PSL benchmark.} We convert the full PSL ball-by-ball record (2016--2026) into the same
+        schema, apply the original method, and compare two baseline models from the paper (SVC and Random
+        Forest) with two models it did not use (LightGBM and CatBoost) under both a season split and a
+        random 80/20 split.
+  \item \textbf{Chase-state features and cross-league training} for the data-scarce league, evaluated
+        on six PSL seasons with a rolling origin \citep{tashman2000out}, probability
+        calibration \citep{brier1950verification} and paired significance tests \citep{wilcoxon1945individual}.
+  \item \textbf{Ablations} that separate the contribution of the features, the transfer, the league
+        indicator and pre-match context features.
+\end{enumerate}
+All code, the converted PSL data and an interactive dashboard are publicly available.\footnote{\url{https://github.com/malikahmednazir/psl-win-predictor}}
+
+%======================================================================
+\section{Related Work}
+%======================================================================
+\textbf{In-play prediction in cricket.} \citet{duckworth1998fair} modelled the
+run-scoring resources of a team as a joint function of overs and wickets remaining, the basis of the
+target-resetting method used in interrupted matches. \citet{akhtar2012forecasting}
+forecast Test match outcomes during play, and \citet{asif2016inplay} proposed a dynamic
+logistic regression for One-Day Internationals whose parameters evolve over the course of the match.
+\citet{viswanadha2017dynamic} predicted the winner of IPL matches during the
+second innings from relative team strengths with a Random Forest, and \citet{agrawal2024winner} combined dynamic match-state features with static ones (team strength,
+toss, home advantage) for ODIs. Win-probability models also exist in other sports, e.g., Random Forests
+for American football \citep{lock2014using}.
+
+\textbf{The reproduced study.} \citet{goel2021dynamic} describe each delivery of the
+second innings by 30 attributes: ball, over and balls played; the runs of each batsman and runs
+conceded by each bowler in order of appearance; the extras and batsman runs on that ball; the remaining
+balls, wickets left, present score and target. They train scikit-learn classifiers \citep{pedregosa2011scikit}
+and LSTM \citep{hochreiter1997long} and GRU \citep{cho2014learning} networks in one-to-one and many-to-one
+configurations, and report a best test accuracy of 72.74\% (SVC). They name other formats and leagues as
+future work.
+
+\textbf{Transfer between domains.} Transfer learning reuses data or models from a source domain to
+improve a related target domain with little data \citep{pan2010survey}. To our knowledge, transfer
+between T20 leagues for ball-by-ball prediction has not been evaluated.
+
+%======================================================================
+\section{Data}
+%======================================================================
+\textbf{IPL.} We use the public Kaggle IPL dataset (matches and deliveries, 2008--2019) \citep{kaggleipl},
+which has the same structure and seasons as the data in \citet{goel2021dynamic}. Following the original
+study, we keep matches with a result, including ties decided by a super over, and drop no-result
+matches and super-over deliveries. The 2019 season then contains 59 matches and 6,960 second-innings
+deliveries, exactly the test set reported in \citet{goel2021dynamic}. The training seasons contain 693
+matches and 79,253 deliveries against 692 and 79,129 in the original; the paper does not say which single
+match it removed.
+
+\textbf{PSL.} We converted the Cricsheet PSL files \citep{cricsheet} into the same two tables (matches and
+deliveries) with identical column names. Ties are attributed to the super-over winner and no-result
+matches are removed. Table~\ref{tab:data} summarises both leagues. The chasing side won 55.5\% of the IPL
+and 56.2\% of the PSL matches, but in the PSL this rate moves between 32.4\% (2023) and 71.0\% (2020)
+from season to season, which makes year-to-year prediction harder.
+
+\textbf{Target.} For every delivery of the second innings the label is 1 if the chasing team finally won.
+As in \citet{goel2021dynamic}, the target is the first-innings total; rain-shortened matches keep this
+target because revised targets are not available in the IPL data.
+
+\begin{table}[t]
+\centering
+\caption{Data used in this study (decided matches only; $n$: seasons; Balls: second-innings deliveries; Chase: share of matches won by the chasing side).}
+\label{tab:data}
+\setlength{\tabcolsep}{3pt}
+\footnotesize
+\begin{tabular}{@{}llcrrrr@{}}
+\toprule
+League & Source & Seasons & $n$ & Matches & Balls & Chase (\%) \\
+\midrule
+IPL & Kaggle & 2008--2019 & 12 & 752 & 86,213 & 55.5 \\
+PSL & Cricsheet & 2016--2026 & 11 & 354 & 40,166 & 56.2 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%======================================================================
+\section{Method}
+%======================================================================
+\begin{figure*}[t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[font=\footnotesize,
+  box/.style={draw=black!60, rounded corners=2pt, align=center, minimum height=0.95cm, text width=2.5cm, fill=black!3},
+  hl/.style={box, fill=green!8, draw=green!50!black},
+  arr/.style={-{Stealth[length=2mm]}, black!70}]
+\node[box] (ipl) {IPL 2008--2019\\(Kaggle, as in \citet{goel2021dynamic})};
+\node[box, below=0.35cm of ipl] (psl) {PSL 2016--2026\\(Cricsheet)};
+\node[hl, right=0.6cm of psl] (conv) {Conversion to the\\same match / delivery\\schema};
+\node[box, right=0.6cm of conv, yshift=0.65cm] (feat) {30 ball-by-ball\\features of \citet{goel2021dynamic}};
+\node[hl, below=0.25cm of feat] (chase) {+ 7 chase-state\\features};
+\node[hl, right=0.6cm of feat, yshift=-0.65cm] (train) {Cross-league training:\\IPL + earlier PSL\\seasons (+ optional\\league flag)};
+\node[box, right=0.6cm of train] (eval) {Rolling test on PSL\\2021--2026: Acc, P, R,\\F1, AUC, Brier};
+\draw[arr] (psl) -- (conv);
+\draw[arr] (ipl.east) -| ($(conv.east)+(0.3,0)$) |- (feat.west);
+\draw[arr] (conv.east) -- ++(0.3,0) |- (feat.west);
+\draw[arr] (feat) -- (chase);
+\draw[arr] (chase.east) -| ($(train.west)+(-0.3,0)$) -- (train.west);
+\draw[arr] (train) -- (eval);
+\end{tikzpicture}}
+\caption{Overview. Green boxes are the contributions of this work; the original method of \citet{goel2021dynamic} uses only the 30 features and data from the league being tested.}
+\label{fig:overview}
+\end{figure*}
+
+\subsection{Original features and models}
+We implement the 30 attributes of \citet{goel2021dynamic} exactly as listed in its Table 1. Batsmen and
+bowlers are indexed by order of appearance; runs off byes and leg-byes are not charged to the bowler, and
+any bowler beyond the tenth is added to the tenth slot. The classical models use scikit-learn defaults
+(Random Forest with 200 trees). The recurrent models have 32 hidden units and are trained for 8 epochs
+with Adam; the one-to-one variants see the current delivery only, and the many-to-one variants see the
+last six deliveries of the same innings. The bidirectional variants read only past deliveries, so no
+future information leaks into a prediction.
+
+\subsection{Chase-state features}
+The original attributes describe the chase indirectly: the model has to combine target, score and balls
+left on its own. We add seven features that state the situation of the chase directly. With target
+$T$, score $S$, legal balls bowled $b$ and wickets lost $w$ after the current delivery:
+\begin{align}
+  R &= T + 1 - S, \qquad \text{CRR} = \frac{6S}{b}, \nonumber\\
+  \text{RRR} &= \min\!\Big(\frac{6R}{120-b},\,36\Big), \nonumber\\
+  \text{gap} &= \text{RRR} - \text{CRR}, \nonumber\\
+  \text{resources} &= (10-w)\,(120-b),
+\end{align}
+where $R$ is the number of runs still needed and CRR and RRR are the current and required run rates per
+over. The remaining two features are the runs scored and the wickets lost in the last 12 deliveries (momentum). The resource index is a
+simple product inspired by the idea that overs and wickets left jointly limit what a chasing side can
+still score \citep{duckworth1998fair}.
+
+\subsection{Cross-league training}
+For a PSL test season $t$, the original method trains on PSL seasons before $t$ only. The proposed
+setting trains on the union of all IPL deliveries and the PSL deliveries before $t$, and adds a binary
+league indicator so that the model can learn league-specific offsets. No data from season $t$ or later
+is used in any setting.
+
+\subsection{Compared settings}
+S1 is the original method (PSL data, 30 features). S2 adds the chase-state features; S3 adds the IPL data
+with the original features; S4, the proposed setting, combines both and adds the league indicator. As
+ablations, A1 adds three pre-match context features to S4: the Elo rating difference of the two teams
+(updated after every earlier match, $K{=}20$), whether the chasing team won the toss, and the historical
+chase success rate at the venue (smoothed with five pseudo-matches at 50\%), all computed from earlier
+matches only. A2 trains on IPL data alone with the chase-state features (a zero-shot transfer), and A3
+is S4 without the league indicator.
+
+\subsection{Evaluation protocol}
+\textbf{Reproduction.} Train on IPL 2008--2018 and test on 2019, with the paper's five over-phase models
+(train on overs 1--20 / 1--5 / 1--10 / 1--15 / 1--20 and test on 1--20 / 1--5 / 6--10 / 11--15 / 16--20).
+The ``mean train score'' is five-fold time-series cross-validation over matches in date order.
+
+\textbf{Four-model comparison.} SVC \citep{cortes1995support} and Random Forest \citep{breiman2001random},
+the best classical models of \citet{goel2021dynamic}, and LightGBM \citep{ke2017lightgbm} and
+CatBoost \citep{prokhorenkova2018catboost}, which the original study did not use. We use a season split
+(test on the last season) and a random 80/20 split by match, so that deliveries of one match never appear
+on both sides.
+
+\textbf{Novelty.} Each PSL season from 2021 to 2026 (210 matches) is predicted by models trained only on
+earlier data. We report accuracy, precision, recall, F1, ROC-AUC and the Brier
+score \citep{brier1950verification}, the mean squared error of the predicted probability, for which 0.25
+corresponds to always predicting 50\%. Settings are compared over the 24 season--model pairs with the
+two-sided Wilcoxon signed-rank test \citep{wilcoxon1945individual,demsar2006statistical}. Because the
+kernel SVC scales quadratically with the training size, in this experiment it is trained on at most
+40,000 deliveries by uniform subsampling of deliveries, applied identically in every setting.
+
+%======================================================================
+\section{Results}
+%======================================================================
+\subsection{Reproduction on the IPL}
+Table~\ref{tab:repro} lists all 21 models for the full innings and Fig.~\ref{fig:repro} compares them
+with the values reported in \citet{goel2021dynamic}. Our SVC reaches 75.01\% test accuracy (reported:
+72.74\%), Random Forest 72.99\% (72.27\%), Logistic Regression 72.30\% (71.22\%) and Gradient Boosting
+72.20\% (71.61\%). The ten recurrent models reach 73.38--76.42\% (reported: 71.50--72.37\%). Over all 21
+models our accuracy is on average 1.06 points higher. The largest differences (4--7 points) concern weak,
+high-variance learners (Decision Tree, Bagging, Bernoulli NB) and the bidirectional GRU; XGBoost is 3.4
+points lower, possibly because its default settings have changed between library versions. The overall
+ranking is preserved: SVC and the recurrent models lead, and the naive Bayes models and the decision tree
+trail.
+
+Table~\ref{tab:phase} averages the over-phase models. We obtain lower accuracy than reported in overs
+1--5 ($-$4.71 points) and higher accuracy in overs 16--20 (+6.58). In that last phase the original models
+report a recall of 97.6--100\% for most models, i.e., they predict a chase win almost always, so accuracy
+there depends strongly on the decision threshold. The original study does not report hyper-parameters,
+network sizes or seeds, so small differences are expected; the overall picture is reproduced.
+
+\begin{table}[t]
+\centering
+\caption{Reproduction on IPL (train 2008--2018, test 2019, overs 1--20). CV: time-series cross-validation
+on the training seasons (mean $\pm$ sd). Paper: test accuracy reported in \citet{goel2021dynamic}. All in \%.}
+\label{tab:repro}
+\setlength{\tabcolsep}{3pt}
+\footnotesize
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Model & CV & Test & Paper & F1 & AUC \\
+\midrule
+SVC & 73.09 ($\pm$2.88) & 75.01 & 72.74 & 78.57 & 83.95 \\
+Random Forest & 72.11 ($\pm$2.80) & 72.99 & 72.27 & 75.78 & 82.09 \\
+Logistic Regression & 76.00 ($\pm$3.79) & 72.30 & 71.22 & 76.16 & 83.76 \\
+Gradient Boosting & 71.65 ($\pm$5.08) & 72.20 & 71.61 & 75.50 & 82.49 \\
+AdaBoost & 69.91 ($\pm$3.78) & 71.97 & 71.49 & 75.13 & 82.86 \\
+KNN & 65.67 ($\pm$1.67) & 68.53 & 70.22 & 72.93 & 72.43 \\
+XGBoost & 69.18 ($\pm$4.21) & 68.23 & 71.67 & 72.25 & 77.20 \\
+Bagging & 68.50 ($\pm$3.29) & 65.03 & 69.20 & 69.85 & 72.51 \\
+Bernoulli NB & 62.93 ($\pm$2.45) & 64.38 & 57.61 & 71.54 & 63.94 \\
+Gaussian NB & 59.95 ($\pm$1.58) & 64.25 & 62.66 & 76.51 & 79.63 \\
+Decision Tree & 65.42 ($\pm$2.54) & 62.13 & 68.71 & 65.61 & 62.72 \\
+\midrule
+o2o bidir. GRU & 74.38 ($\pm$3.33) & 76.42 & 72.30 & 79.74 & 86.27 \\
+o2o bidir. LSTM & 73.92 ($\pm$3.11) & 75.49 & 72.28 & 79.21 & 85.89 \\
+o2o vanilla LSTM & 74.32 ($\pm$3.66) & 75.45 & 72.37 & 78.85 & 85.65 \\
+o2o vanilla GRU & 74.53 ($\pm$3.38) & 75.17 & 72.11 & 78.69 & 86.01 \\
+m2o vanilla LSTM & 70.48 ($\pm$2.33) & 74.41 & 71.80 & 77.58 & 83.13 \\
+m2o vanilla GRU & 72.03 ($\pm$3.50) & 74.27 & 72.28 & 76.97 & 84.75 \\
+m2o Stacked GRU & 71.35 ($\pm$3.06) & 74.21 & 72.25 & 77.57 & 82.85 \\
+m2o Stacked LSTM & 70.96 ($\pm$2.66) & 73.62 & 71.50 & 77.09 & 81.62 \\
+o2o Stacked GRU & 73.50 ($\pm$4.22) & 73.56 & 72.23 & 77.11 & 83.10 \\
+o2o Stacked LSTM & 72.76 ($\pm$3.44) & 73.38 & 72.20 & 77.09 & 82.70 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig_reproduction.pdf}
+\caption{Test accuracy on IPL 2019 (overs 1--20) reported in \citet{goel2021dynamic} and obtained in this reproduction, for all 21 models.}
+\label{fig:repro}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{Mean test accuracy of the over-phase models (\%), over the models the original study reports for each phase.}
+\label{tab:phase}
+\setlength{\tabcolsep}{4pt}
+\footnotesize
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Phase & Models & Ours & Paper & Difference \\
+\midrule
+Overs 1-5 & 14 & 63.45 & 68.16 & -4.71 \\
+Overs 6-10 & 14 & 70.45 & 71.43 & -0.98 \\
+Overs 11-15 & 14 & 78.54 & 78.76 & -0.22 \\
+Overs 16-20 & 14 & 82.15 & 75.57 & +6.58 \\
+Overs 1-20 & 21 & 71.57 & 70.51 & +1.06 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Four models on IPL and PSL}
+Table~\ref{tab:four} reports the five metrics for the two baseline and the two added models. With the
+original 30 features, SVC is the best or close to the best model in every setting (IPL 2019: 75.01\%
+accuracy; PSL 2026: 76.84\%). LightGBM and CatBoost do not outperform it on these features; their
+advantage appears only with the proposed features and training data (Section~\ref{sec:novel}). Random
+80/20 splits give higher IPL accuracy than the season split (76.4--78.7\% against 67.2--75.0\%), because
+matches of the test season are no longer in the future of the training data; the season split is the
+realistic protocol.
+
+\begin{table}[t]
+\centering
+\caption{Two baseline models of \citet{goel2021dynamic} and two added models ($^\dagger$) with the original
+30 features (\%). Season: train on all earlier seasons, test on the last season (IPL 2019, PSL 2026).}
+\label{tab:four}
+\setlength{\tabcolsep}{2.5pt}
+\footnotesize
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+Setting & Model & Acc. & Prec. & Rec. & F1 & AUC \\
+\midrule
+IPL Season & SVC & 75.01 & 80.83 & 76.43 & 78.57 & 83.95 \\
+ & Random Forest & 72.99 & 81.88 & 70.53 & 75.78 & 82.09 \\
+ & LightGBM$^\dagger$ & 70.24 & 77.82 & 70.41 & 73.93 & 79.04 \\
+ & CatBoost$^\dagger$ & 67.20 & 75.90 & 66.31 & 70.78 & 76.95 \\
+\midrule
+IPL 80/20 & SVC & 78.68 & 79.69 & 79.73 & 79.71 & 85.37 \\
+ & Random Forest & 76.36 & 78.17 & 76.30 & 77.22 & 84.01 \\
+ & LightGBM$^\dagger$ & 78.03 & 79.80 & 77.87 & 78.83 & 87.33 \\
+ & CatBoost$^\dagger$ & 77.31 & 78.46 & 78.29 & 78.37 & 85.16 \\
+\midrule
+PSL Season & SVC & 76.84 & 90.33 & 71.15 & 79.60 & 88.43 \\
+ & Random Forest & 72.59 & 89.47 & 64.43 & 74.91 & 84.66 \\
+ & LightGBM$^\dagger$ & 72.73 & 88.65 & 65.45 & 75.30 & 83.28 \\
+ & CatBoost$^\dagger$ & 71.55 & 89.41 & 62.64 & 73.67 & 83.96 \\
+\midrule
+PSL 80/20 & SVC & 77.87 & 81.54 & 79.42 & 80.47 & 83.98 \\
+ & Random Forest & 76.39 & 79.31 & 79.64 & 79.47 & 82.84 \\
+ & LightGBM$^\dagger$ & 76.81 & 80.49 & 78.66 & 79.57 & 82.59 \\
+ & CatBoost$^\dagger$ & 77.80 & 83.01 & 77.10 & 79.94 & 80.84 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Chase-state features and cross-league training on the PSL}
+\label{sec:novel}
+Table~\ref{tab:novel} shows the mean over the six PSL test seasons for every setting and model, and
+Fig.~\ref{fig:rolling} shows the season-by-season results averaged over the four models. Trained on PSL
+data only, the original method (S1) reaches 67.1--73.6\% accuracy, and the two boosting models have a
+Brier score close to or above 0.25 (0.246 and 0.258), i.e., their probabilities are no better than
+predicting 50\% for every delivery.
+
+Both proposed components help on their own (Table~\ref{tab:sig}). The chase-state features improve the
+PSL-only models by 2.34 accuracy points (S2 vs.\ S1, 20/24 pairs, $p<0.001$), and the IPL data improves
+them by 3.72 points with the original features (S3 vs.\ S1, 20/24, $p<0.001$). Together (S4) they raise
+accuracy by 5.51 points, ROC-AUC by 6.11 points and reduce the Brier score by 0.049, in 23 of 24 pairs for
+accuracy and Brier score ($p<0.001$). The gain holds for all four models: +2.5 (SVC), +4.8 (Random
+Forest), +9.3 (LightGBM) and +5.5 (CatBoost) accuracy points. With the proposed setting, the boosting
+models that were the weakest on PSL data alone become competitive.
+The league indicator, in contrast, has no measurable effect: removing it (A3) changes accuracy by only
+0.13 points (10/24 pairs, $p=0.68$), so the simpler model without it is equally good.
+
+Two ablations temper the picture. First, a model trained on IPL data alone with the chase-state features
+(A2) is almost as good as S4: adding the earlier PSL seasons and the league flag gives only +0.59 accuracy
+points, which is not significant ($p=0.41$). Most of the transfer benefit therefore comes from the IPL
+data itself, which is consistent with a chase following the same logic in both leagues. Second, adding
+team strength, toss and venue history (A1) lowers accuracy by 2.33 points (8/24 pairs, $p=0.009$). With a
+few hundred matches, these statistics are noisy and the models overfit them. On the larger IPL the same
+context features improve the tree models on the 2019 test season (Random Forest, LightGBM and CatBoost by
+1.6--5.2 accuracy points over the chase-state features alone, while SVC loses 1.4 points), so they are not
+useless in general, only unreliable in a small league.
+
+\begin{table*}[t]
+\centering
+\caption{PSL rolling evaluation: mean over test seasons 2021--2026 (210 matches). Acc and AUC in \%; Brier: lower is better, 0.25 = always predicting 50\%.}
+\label{tab:novel}
+\setlength{\tabcolsep}{4pt}
+\footnotesize
+\begin{tabular}{@{}lrrrrrrrrrrrr@{}}
+\toprule
+ & \multicolumn{3}{c}{SVC} & \multicolumn{3}{c}{Random Forest} & \multicolumn{3}{c}{LightGBM$^\dagger$} & \multicolumn{3}{c}{CatBoost$^\dagger$} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}\cmidrule(lr){11-13}
+Setting & Acc & AUC & Brier & Acc & AUC & Brier & Acc & AUC & Brier & Acc & AUC & Brier \\
+\midrule
+S1 Paper method: PSL data, paper features & 73.6 & 81.5 & 0.178 & 71.1 & 79.5 & 0.189 & 67.1 & 74.6 & 0.258 & 67.9 & 76.2 & 0.246 \\
+S2 PSL data + chase features & 74.0 & 81.9 & 0.176 & 75.1 & 84.2 & 0.165 & 69.8 & 79.0 & 0.232 & 70.2 & 79.2 & 0.228 \\
+S3 IPL+PSL, paper features & 75.6 & 83.9 & 0.164 & 72.5 & 80.8 & 0.179 & 73.8 & 81.5 & 0.179 & 72.7 & 80.3 & 0.198 \\
+\textbf{S4 IPL+PSL + chase + league flag} & \textbf{76.1} & \textbf{84.3} & \textbf{0.163} & \textbf{75.9} & \textbf{85.5} & \textbf{0.155} & \textbf{76.4} & \textbf{84.4} & \textbf{0.162} & \textbf{73.4} & \textbf{82.1} & \textbf{0.194} \\
+\midrule
+A1 S4 + Elo, toss, venue & 73.9 & 83.0 & 0.170 & 74.5 & 85.3 & 0.158 & 73.7 & 82.6 & 0.194 & 70.4 & 78.5 & 0.238 \\
+A2 IPL only + chase features & 76.2 & 84.1 & 0.162 & 75.2 & 84.9 & 0.159 & 74.4 & 82.5 & 0.181 & 73.7 & 82.0 & 0.193 \\
+A3 S4 without league flag & 76.6 & 84.7 & 0.160 & 75.8 & 85.3 & 0.156 & 76.0 & 84.0 & 0.166 & 74.0 & 82.5 & 0.186 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\caption{Paired comparisons over 6 PSL seasons $\times$ 4 models (24 pairs): mean difference, number of
+pairs improved and two-sided Wilcoxon signed-rank $p$-value.}
+\label{tab:sig}
+\setlength{\tabcolsep}{5pt}
+\footnotesize
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+ & \multicolumn{3}{c}{Accuracy (points)} & AUC & \multicolumn{3}{c}{Brier score} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-5}\cmidrule(lr){6-8}
+Comparison & Diff. & Better & $p$ & Diff. & Diff. & Better & $p$ \\
+\midrule
+Proposed vs.\ paper method (S4$-$S1) & +5.51 & 23/24 & $<$0.001 & +6.11 & -0.049 & 23/24 & $<$0.001 \\
+Chase features (PSL only) (S2$-$S1) & +2.34 & 20/24 & $<$0.001 & +3.13 & -0.018 & 22/24 & $<$0.001 \\
+Transfer (paper features) (S3$-$S1) & +3.72 & 20/24 & $<$0.001 & +3.66 & -0.038 & 21/24 & $<$0.001 \\
+Chase features (with transfer) (S4$-$S3) & +1.78 & 17/24 & 0.015 & +2.45 & -0.012 & 17/24 & 0.013 \\
+IPL only vs.\ PSL only (A2$-$S1) & +4.92 & 21/24 & $<$0.001 & +5.42 & -0.044 & 23/24 & $<$0.001 \\
+Adding PSL data + flag to A2 (S4$-$A2) & +0.59 & 15/24 & 0.406 & +0.68 & -0.005 & 16/24 & 0.089 \\
+Adding Elo, toss, venue (A1$-$S4) & -2.33 & 8/24 & 0.009 & -1.72 & +0.022 & 7/24 & 0.003 \\
+League flag (S4$-$A3) & -0.13 & 10/24 & 0.684 & -0.04 & +0.002 & 9/24 & 0.303 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig_rolling.pdf}
+\caption{PSL test seasons 2021--2026: accuracy (left) and Brier score (right), averaged over SVC, Random Forest, LightGBM and CatBoost.}
+\label{fig:rolling}
+\end{figure}
+
+%======================================================================
+\section{Reproducibility and DevOps Pipeline}
+%======================================================================
+\begin{figure}[t]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}[font=\scriptsize,
+  box/.style={draw=black!60, rounded corners=2pt, align=center, minimum height=0.85cm, fill=black!3},
+  hl/.style={box, fill=green!8, draw=green!50!black},
+  arr/.style={-{Stealth[length=1.6mm]}, black!70}]
+\node[box, text width=1.1cm] (br) {Browser};
+\node[box, right=0.45cm of br, text width=2.1cm] (fe) {\textbf{frontend}\\Nginx + Angular\\(port 4201)};
+\node[box, right=0.45cm of fe, text width=2.1cm] (be) {\textbf{backend}\\PHP REST API\\(Apache, port 5001)};
+\node[hl, right=0.45cm of be, text width=2.2cm] (ml) {\textbf{ml}\\Flask + LightGBM\\(port 8001)};
+\draw[arr] (br) -- node[above, font=\tiny]{HTTP} (fe);
+\draw[arr] (fe) -- node[above, font=\tiny]{/api/*} (be);
+\draw[arr] (be) -- node[above, font=\tiny]{JSON} (ml);
+\node[draw=black!40, dashed, rounded corners=3pt, fit=(fe)(be)(ml), inner sep=4pt] (dc) {};
+\node[font=\tiny, text=black!60, anchor=south east] at (dc.north east) {Docker Compose: 3 containers};
+\node[box, below=1.0cm of br, text width=1.1cm] (gh) {GitHub\\(main, dev)};
+\node[box, right=0.45cm of gh, text width=2.6cm] (ci) {CI: backend-ci,\\ml-service-ci, frontend-ci,\\integration-e2e (gate)};
+\node[box, right=0.45cm of ci, text width=2.9cm] (cd) {CD: GitHub Pages;\\AWS EC2 via SSH or\\Ansible playbook};
+\draw[arr] (gh) -- node[above, font=\tiny]{push} (ci);
+\draw[arr] (ci) -- node[above, font=\tiny]{pass} (cd);
+\end{tikzpicture}}
+\caption{Released application and pipeline. Nginx serves the dashboard, PHP owns the REST API and a Flask service runs the proposed model. The end-to-end workflow is the quality gate before deployment.}
+\label{fig:deploy}
+\end{figure}
+
+The proposed model is released as a full-stack application with an automated pipeline, so that the
+results can be re-run and the predictions inspected match by match (Fig.~\ref{fig:deploy}).
+
+\textbf{Architecture.} The system runs as three containers~\citep{merkel2014docker,boettiger2015docker}.
+The \emph{frontend} container serves the Angular dashboard with Nginx and forwards every \texttt{/api/}
+request to the backend, so the browser talks to a single origin. The \emph{backend} container runs a
+PHP~8.3 REST API on Apache. It validates every request, serves the list of the 43 PSL 2026 matches and
+the result tables of the four-model comparison and of Section~\ref{sec:novel}, and forwards model requests as JSON over HTTP to the \emph{ml}
+container, a Flask service run by gunicorn. This service loads the exported S4 model (LightGBM, IPL +
+PSL 2016--2025, paper and chase-state features with the league flag) and returns the chasing side's win
+probability after every ball of a PSL 2026 match, a season never used for training. Re-scoring all
+PSL 2026 deliveries through the service gives the reported accuracy of 76.86\%, which an automated test
+checks. In development the dashboard calls the API on another port, and the API's CORS rules admit only
+the dashboard's origin; the model service is reached only inside the Docker network.
+
+\textbf{Containers.} All three images use multi-stage builds: Angular is compiled in a Node stage and only
+the static output is copied into Nginx; the PHP code is linted and unit-tested in a command-line stage
+before it is copied into the Apache stage; and the Python environment is built in one stage and copied
+into a slim runtime. Each service has a \texttt{.dockerignore}, so raw data, \texttt{node\_modules} and
+secrets never enter an image. One command, \texttt{docker compose up -{}-build}, starts the containers in
+order: the backend waits for the model service's health check and the frontend for the backend's.
+
+\textbf{Continuous integration and delivery.} Four GitHub Actions workflows report failures
+independently: \emph{Backend CI} (PHP lint, unit tests, tests against a live Flask service and an image
+smoke test), \emph{ML Service CI} (pytest of the routes, the model and the reported accuracy, and an image
+that must return a win-probability curve), \emph{Frontend CI} (Angular build, Nginx image and
+configuration) and \emph{Integration E2E}, the quality gate, which starts all three containers, checks
+that exactly three run, requests a match through Nginx, PHP and Flask, checks invalid input and CORS, and
+runs an Ansible playbook twice. Two delivery workflows publish the dashboard on GitHub Pages and deploy to
+an AWS EC2 instance over SSH once the gate passes and the server is configured.
+
+\textbf{Configuration management.} An Ansible inventory lists the three containers, which Ansible reaches
+through the Docker API; the playbook installs monitoring tools (\texttt{curl}, \texttt{htop},
+\texttt{lsof}) only where missing and verifies them, so a second run reports no changes. A second
+playbook prepares an Ubuntu EC2 instance and starts the stack on port 80.
+
+%======================================================================
+\section{Discussion}
+%======================================================================
+\textbf{Why transfer works.} The outcome of a T20 chase is driven by the same quantities in every league:
+how many runs are needed, how many balls and wickets are left, and how fast the batting side is scoring.
+The IPL contains far more examples of every chase situation than the PSL, so a model trained on it learns
+the mapping from situation to outcome more reliably. The chase-state features make this mapping easier to
+learn, because they express the situation in quantities that are comparable across leagues and targets.
+
+\textbf{What does not transfer.} Pre-match context (team strength, toss, venue) is league-specific and,
+in a small league, estimated from very few matches. Our results suggest using it only when a league has
+enough history.
+
+\textbf{Practical use.} For a new or small league, a broadcaster or analyst can obtain a usable live win
+predictor by training on a large league with the chase-state features, before many local matches have
+been played, and refine it as the local history grows.
+
+%======================================================================
+\section{Limitations}
+%======================================================================
+The IPL data end in 2019 while the PSL data run until 2026, so the two leagues are separated in time as
+well as place; a more recent IPL corpus may strengthen the transfer. Rain-shortened matches use the
+first-innings total as target, as in the original study. Each PSL test season has 32--43 matches, so
+single-season results vary; we therefore report the mean over six seasons and paired tests. The kernel
+SVC was trained on at most 40,000 deliveries in the rolling experiment. Player-level information
+(batting order quality, bowler form) is not used.
+
+%======================================================================
+\section{Conclusion}
+%======================================================================
+We reproduced the dynamic match-outcome study of Goel \emph{et al.} on its original IPL data and applied
+it to the Pakistan Super League. Trained on PSL data alone the original method is less accurate and
+poorly calibrated. Seven chase-state features and training on IPL data together improve accuracy by
+5.5 points, ROC-AUC by 6.1 points and the Brier score by 0.049 across four models and six seasons. Most of
+this gain is available from the IPL alone, a league indicator is not needed, and pre-match context
+features hurt in the small league.
+Future work will add player-level features, revised targets for interrupted matches and other T20
+leagues.
+
+\section*{Author contributions}
+Ahmed Nazir Malik: conceptualization, methodology, software, data curation, formal analysis,
+writing -- original draft, writing -- review and editing.
+
+\section*{Conflict of interest}
+The author declares no conflict of interest.
+
+\section*{Use of generative AI}
+During the preparation of this work the author used Claude (Anthropic) to assist with code and with
+drafting and editing the text. The author reviewed and edited all content and takes full responsibility
+for the publication.
+
+\section*{Data availability}
+The IPL data \citep{kaggleipl} and the PSL data \citep{cricsheet} are public. The converted PSL data,
+code, result files and dashboard are available at \url{https://github.com/malikahmednazir/psl-win-predictor}.
+
+{\small
+\bibliographystyle{elsarticle-harv}
+\bibliography{references}}
+
+\end{document}

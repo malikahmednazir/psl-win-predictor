@@ -42,7 +42,7 @@ from features import NOVEL_FEATURES, PAPER_FEATURES, build, load
 warnings.filterwarnings("ignore")
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
-OUT = ROOT / "public" / "research-data"
+OUT = ROOT / "frontend" / "public" / "research-data"
 SEED = 42
 
 # The proposed chase-state features (context features Elo / toss / venue are an ablation only)

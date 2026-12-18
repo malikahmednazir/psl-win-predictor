@@ -85,3 +85,21 @@ footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10
   .stats, .cards { grid-template-columns: 1fr; }
   nav { display: none; }
 }
+
+/* ---- live demo (Angular -> Flask) ---- */
+.retry { margin-left: 10px; padding: 6px 12px; border-radius: 8px; border: 0; background: #34d399; color: #062018; font-weight: 700; cursor: pointer; }
+.match-pick { display: flex; align-items: center; gap: 10px; margin: 14px 0; color: #b9c6df; font-size: 14px; }
+.match-pick select { flex: 1; max-width: 520px; padding: 10px 12px; border-radius: 10px; border: 1px solid #22304a; background: #111a2e; color: #e8eefb; font: inherit; }
+.live-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 14px 0; }
+@media (max-width: 800px) { .live-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.live-stats article { padding: 12px 14px; border: 1px solid #22304a; border-radius: 12px; background: #111a2e; }
+.live-stats span { display: block; color: #8fa1c2; font-size: 11px; text-transform: uppercase; letter-spacing: .6px; }
+.live-stats strong { display: block; font-size: 18px; margin: 4px 0; }
+.live-stats small { color: #8fa1c2; font-size: 12px; }
+.wp-chart { width: 100%; max-width: 900px; height: auto; background: #111a2e; border: 1px solid #22304a; border-radius: 12px; }
+.wp-chart .grid { stroke: #22304a; stroke-width: 1; }
+.wp-chart .grid.mid { stroke: #4b5d80; stroke-dasharray: 4 4; }
+.wp-chart .axis { fill: #8fa1c2; font-size: 11px; }
+.wp-chart .wp-line { fill: none; stroke: #34d399; stroke-width: 2; stroke-linejoin: round; }
+.wp-chart .hit { fill: transparent; }
+.wp-chart .hit:hover { fill: #34d399; }
