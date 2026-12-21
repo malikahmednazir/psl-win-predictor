@@ -488,7 +488,7 @@ League flag (S4$-$A3) & -0.13 & 10/24 & 0.684 & -0.04 & +0.002 & 9/24 & 0.303 \\
 \node[font=\tiny, text=black!60, anchor=south east] at (dc.north east) {Docker Compose: 3 containers};
 \node[box, below=1.0cm of br, text width=1.1cm] (gh) {GitHub\\(main, dev)};
 \node[box, right=0.45cm of gh, text width=2.6cm] (ci) {CI: backend-ci,\\ml-service-ci, frontend-ci,\\integration-e2e (gate)};
-\node[box, right=0.45cm of ci, text width=2.9cm] (cd) {CD: GitHub Pages;\\AWS EC2 via SSH or\\Ansible playbook};
+\node[box, right=0.45cm of ci, text width=2.9cm] (cd) {CD: GitHub Pages;\\Azure VM or AWS EC2\\via SSH or Ansible};
 \draw[arr] (gh) -- node[above, font=\tiny]{push} (ci);
 \draw[arr] (ci) -- node[above, font=\tiny]{pass} (cd);
 \end{tikzpicture}}
@@ -524,13 +524,16 @@ smoke test), \emph{ML Service CI} (pytest of the routes, the model and the repor
 that must return a win-probability curve), \emph{Frontend CI} (Angular build, Nginx image and
 configuration) and \emph{Integration E2E}, the quality gate, which starts all three containers, checks
 that exactly three run, requests a match through Nginx, PHP and Flask, checks invalid input and CORS, and
-runs an Ansible playbook twice. Two delivery workflows publish the dashboard on GitHub Pages and deploy to
-an AWS EC2 instance over SSH once the gate passes and the server is configured.
+runs an Ansible playbook twice. Delivery workflows publish the dashboard on GitHub Pages and deploy over
+SSH to an Ubuntu cloud virtual machine, an Azure VM or an AWS EC2 instance, once the gate passes and the
+server is configured; only port 80 is opened by the VM's network security group, and the workflow checks
+the live site after each release.
 
 \textbf{Configuration management.} An Ansible inventory lists the three containers, which Ansible reaches
 through the Docker API; the playbook installs monitoring tools (\texttt{curl}, \texttt{htop},
 \texttt{lsof}) only where missing and verifies them, so a second run reports no changes. A second
-playbook prepares an Ubuntu EC2 instance and starts the stack on port 80.
+playbook prepares an Ubuntu cloud VM on Azure or AWS (swap space for small instances, Docker, Docker
+Compose, Git) and starts the stack on port 80.
 
 %======================================================================
 \section{Discussion}

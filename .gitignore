@@ -63,4 +63,5 @@ catboost_info/
 !.env.example
 *.pem
 ansible/inventory_ec2.ini
+ansible/inventory_azure.ini
 *.retry
